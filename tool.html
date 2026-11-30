@@ -1977,6 +1977,16 @@ function buildCleanPages(){
 }
 
 // ── PDF ───────────────────────────────────────────────────
+// Fußzeile (Kontakt/Steuer/Bank) für den PDF-Renderer: wird dort fest unten auf JEDER Seite
+// gedruckt (inkl. "Seite X von Y"), die Fußzeilen im Dokumentfluss werden im PDF ausgeblendet.
+function pdfFooterData(){
+  const cols=[...$('page1').querySelectorAll('.doc-footer > div')].map(d=>{
+    const c=d.cloneNode(true);const s=c.querySelector('strong');
+    const title=s?s.textContent:'';if(s)s.remove();
+    return{title,html:c.innerHTML};
+  });
+  return{cols,page:lang==='en'?'Page':'Seite',of:lang==='en'?'of':'von'};
+}
 async function printPDF(){
   const isRe=typ==='rechnung';
   const nr=val('f_nr')||'–';
@@ -1993,7 +2003,7 @@ async function printPDF(){
     const resp=await fetch('/api/pdf',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({page1:p1,page2:p2,css,filename})
+      body:JSON.stringify({page1:p1,page2:p2,css,filename,footer:pdfFooterData()})
     });
     if(!resp.ok){const e=await resp.json();throw new Error(e.error||resp.statusText);}
     const blob=await resp.blob();

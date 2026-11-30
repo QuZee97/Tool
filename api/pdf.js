@@ -7,10 +7,26 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const { page1, page2, css, filename } = req.body;
+  const { page1, page2, css, filename, footer } = req.body;
   if (!page1) {
     return res.status(400).json({ error: 'page1 content required' });
   }
+
+  // ── FESTE FUSSZEILE ──────────────────────────────────────
+  // Kontakt/Steuer/Bank + "Seite X von Y" werden von Chrome als Seiten-Fußzeile
+  // auf JEDE Seite unten gedruckt. Der Inhalt bricht automatisch davor um.
+  const cols = (footer && Array.isArray(footer.cols)) ? footer.cols.filter(c => c && (c.title || c.html)) : [];
+  const useFooter = cols.length > 0;
+  const stripScripts = h => String(h || '').replace(/<script[\s\S]*?<\/script>/gi, '').replace(/\son\w+="[^"]*"/gi, '');
+  const escTxt = t => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const MARGIN = { top: '20mm', right: '20mm', bottom: '38mm', left: '20mm' };
+  const footerTemplate = useFooter ? `
+    <div style="width:100%;box-sizing:border-box;padding:0 20mm 6mm;font-family:'Helvetica Neue',Arial,sans-serif;font-size:10px;line-height:1.45;color:#555;-webkit-print-color-adjust:exact;">
+      <div style="border-top:0.6px solid #cfcfcf;padding-top:2.2mm;display:flex;gap:5mm;align-items:flex-start;">
+        ${cols.map(c => `<div style="flex:1 1 0;min-width:0;"><div style="font-weight:700;color:#333;font-size:10.5px;margin-bottom:0.5mm;">${escTxt(c.title)}</div>${stripScripts(c.html)}</div>`).join('')}
+        <div style="flex:0 0 auto;white-space:nowrap;color:#888;text-align:right;">${escTxt(footer.page || 'Seite')} <span class="pageNumber"></span> ${escTxt(footer.of || 'von')} <span class="totalPages"></span></div>
+      </div>
+    </div>` : '';
 
   const html = `<!DOCTYPE html>
 <html>
@@ -169,6 +185,11 @@ module.exports = async function handler(req, res) {
     /* ── NACH DEM TOOL-CSS: Farben nochmals erzwingen ───── */
     body { color: #1a1a1a !important; background: #fff !important; }
     .doc-page { color: #1a1a1a !important; background: #fff !important; }
+    ${useFooter ? `
+    /* Fußzeile kommt als feste Seiten-Fußzeile → im Fluss ausblenden, Seitenränder passend */
+    @page { size: A4; margin: ${MARGIN.top} ${MARGIN.right} ${MARGIN.bottom} ${MARGIN.left}; }
+    .doc-footer, .ds-footer { display: none !important; }
+    ` : ''}
   </style>
 </head>
 <body>
@@ -193,8 +214,15 @@ module.exports = async function handler(req, res) {
           options: {
             format: 'A4',
             printBackground: true,
-            margin: { top: 0, right: 0, bottom: 0, left: 0 },
-            displayHeaderFooter: false,
+            ...(useFooter ? {
+              margin: MARGIN,
+              displayHeaderFooter: true,
+              headerTemplate: '<span></span>',
+              footerTemplate,
+            } : {
+              margin: { top: 0, right: 0, bottom: 0, left: 0 },
+              displayHeaderFooter: false,
+            }),
           }
         })
       }

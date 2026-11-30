@@ -65,19 +65,26 @@ const DB = {
     const user = await getUser();
     const { id, ...rest } = doc;
     const payload = { ...rest, user_id: user.id, updated_at: new Date().toISOString() };
-    let query;
-    if (id) {
-      // Update existierendes Dokument via ID – id NICHT im payload (kann PK nicht updaten)
-      query = db.from('documents').update(payload).eq('id', id).select().single();
-    } else {
-      // Neues Dokument einfügen
-      query = db.from('documents')
-        .insert(payload)
-        .select().single();
+    // Fehlt in der Tabelle eine Spalte (z.B. customRaten / pdf_html), lehnt Supabase das
+    // komplette Speichern ab (PGRST204). Dann das Feld weglassen und erneut versuchen,
+    // damit das Dokument trotzdem gespeichert wird.
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const query = id
+        // Update existierendes Dokument via ID – id NICHT im payload (kann PK nicht updaten)
+        ? db.from('documents').update(payload).eq('id', id).select().single()
+        // Neues Dokument einfügen
+        : db.from('documents').insert(payload).select().single();
+      const { data, error } = await query;
+      if (!error) return data;
+      const missing = error.code === 'PGRST204' && (error.message || '').match(/'([^']+)' column/);
+      if (missing && missing[1] in payload) {
+        console.warn(`Spalte "${missing[1]}" fehlt in documents – wird beim Speichern ausgelassen.`);
+        delete payload[missing[1]];
+        continue;
+      }
+      throw error;
     }
-    const { data, error } = await query;
-    if (error) throw error;
-    return data;
+    throw new Error('Speichern fehlgeschlagen (Spalten fehlen in documents)');
   },
   async updateDocStatus(id, status) {
     const { error } = await db.from('documents').update({ status }).eq('id', id);

@@ -817,7 +817,14 @@ async function generateDocPDFBlob(doc){
     document.body.removeChild(tmpDiv);
     try{css=Array.from(document.styleSheets).reduce((a,ss)=>{try{return a+Array.from(ss.cssRules).map(r=>r.cssText).join('\n');}catch{return a;}},'')}catch{}
   }
-  const resp=await fetch('/api/pdf',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({page1:p1html,page2:p2html,css,filename})});
+  // Fußzeile (Kontakt/Steuer/Bank) aus dem Dokument lesen → wird im PDF fest unten auf jeder Seite gedruckt
+  let footer=null;
+  try{
+    const tmp=document.createElement('div');tmp.innerHTML=p1html;
+    const cols=[...tmp.querySelectorAll('.doc-footer > div, .ds-footer > div')].map(d=>{const s=d.querySelector('strong');const title=s?s.textContent:'';if(s)s.remove();return{title,html:d.innerHTML};});
+    if(cols.length)footer={cols,page:lang==='en'?'Page':'Seite',of:lang==='en'?'of':'von'};
+  }catch{}
+  const resp=await fetch('/api/pdf',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({page1:p1html,page2:p2html,css,filename,footer})});
   if(!resp.ok){const e=await resp.json();throw new Error(e.error||resp.statusText);}
   return await resp.blob();
 }
